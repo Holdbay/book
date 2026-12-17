@@ -277,8 +277,22 @@
     if (z === st.tz) return;
     st.tz = z;
     var p = parts(Date.now(), st.tz);
+    var today = dayKey(p);
     lastP = parts(Date.now() + cfg.maxDaysAhead * DAY, st.tz);
-    st.cache = {}; st.view = { y: p.y, m: p.m }; st.day = null; st.slot = null; st.autoAdvanced = false;
+    st.cache = {};
+    // Keep the day the guest picked; only its times change with the zone. A day that is now
+    // in the past or beyond the booking window falls back to this month.
+    var keep = st.day && st.day >= today && st.day <= dayKey(lastP) ? st.day : null;
+    if (keep) {
+      var a = keep.split("-").map(Number);
+      st.view = { y: a[0], m: a[1] };
+      // The chosen time stays only if it still falls on that day in the new zone.
+      if (st.slot && dayKey(parts(st.slot, st.tz)) !== keep) st.slot = null;
+      st.autoAdvanced = true;
+    } else {
+      st.view = { y: p.y, m: p.m }; st.slot = null; st.autoAdvanced = false;
+    }
+    st.day = keep;
     loadMonth(st.view); render();
   }
 
@@ -455,6 +469,10 @@
       ]));
     } else {
       var list = month.days[st.day] || [];
+      if (!list.length) {
+        kids.push(h("div", { class: "box" }, [h("p", { text: "No open times on " + shortDay(st.day) + " in " + zoneLabel(st.tz) + ". Pick another day on the calendar." })]));
+        return kids;
+      }
       var groups = [["Morning", []], ["Afternoon", []], ["Evening", []]];
       list.forEach(function (ms) { var hr = parts(ms, st.tz).h; groups[hr < 12 ? 0 : hr < 17 ? 1 : 2][1].push(ms); });
       var wrap = h("div", { class: "slots" });

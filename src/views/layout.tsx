@@ -12,7 +12,12 @@ export function Layout(props: { title: string; children: Child; scripts?: string
     <html lang="en">
       <head>
         <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        {/* viewport-fit=cover lets Chrome on Android draw the page under the gesture bar, so the
+            strip at the bottom shows the page's own color instead of a bar the browser paints. */}
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        {/* The browser's own bar on a phone takes the graphite of the top pane. */}
+        <meta name="theme-color" content="#1A1D1F" />
+        <meta name="color-scheme" content="light" />
         <meta name="robots" content={props.robots ?? "noindex"} />
         <title>{props.title}</title>
         <link rel="preload" href="/assets/fonts/host-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
