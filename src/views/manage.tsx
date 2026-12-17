@@ -19,7 +19,6 @@ export function MessagePage(props: { title: string; body: string; link?: { href:
             ) : null}
           </div>
           </div>
-          <p class="foot">Booking by HoldBay</p>
         </div>
       </main>
     </Layout>
@@ -73,7 +72,6 @@ export function ManagePage(props: { settings: Settings; event: EventType; bookin
               )}
             </section>
           </div>
-          <p class="foot">Booking by HoldBay</p>
         </div>
       </main>
     </Layout>
@@ -107,7 +105,6 @@ export function CancelConfirmPage(props: { settings: Settings; event: EventType;
             </div>
           </div>
           </div>
-          <p class="foot">Booking by HoldBay</p>
         </div>
       </main>
     </Layout>

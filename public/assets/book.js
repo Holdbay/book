@@ -10,6 +10,14 @@
   var DAY = 86400000;
   var RESCHED = cfg.mode === "reschedule";
 
+  // Focus rings are for keyboard use. A click or tap marks the page as "mouse" so a ring
+  // never shows after one (the script moves focus after some clicks); Tab or an arrow key
+  // marks it "key" again so keyboard users always see where they are.
+  var root = document.documentElement;
+  var NAV_KEYS = { Tab: 1, ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1, Home: 1, End: 1, PageUp: 1, PageDown: 1 };
+  document.addEventListener("pointerdown", function () { root.setAttribute("data-input", "mouse"); }, true);
+  document.addEventListener("keydown", function (e) { if (NAV_KEYS[e.key]) root.setAttribute("data-input", "key"); }, true);
+
   // ---------- time helpers ----------
   var fmtCache = {};
   function fmt(tz, opts) {

@@ -134,7 +134,6 @@ export function BookingPage(props: { settings: Settings; event: EventType; confi
               <TimesSkeleton resched={resched} hostName={settings.host_name} />
             </section>
           </div>
-          <p class="foot">Booking by HoldBay</p>
         </div>
       </main>
       <script type="application/json" id="hb-config">
