@@ -30,7 +30,7 @@ export function Layout(props: { title: string; children: Child; scripts?: string
 
 /** The HoldBay "Brackets" mark: brass guards bracing a light block, drawn for a graphite background.
  *  To brand the page for another host, replace this drawing. */
-function HoldBayMark() {
+export function HoldBayMark() {
   return (
     <svg class="mark" width="40" height="40" viewBox="0 0 48 48" aria-hidden="true">
       <path d="M6 11 11 6H23V12H12V23H6Z" fill="#D4AF6A" />
@@ -86,6 +86,16 @@ export function HostBlock(props: { settings: Settings; event: EventType }) {
         </div>
       </div>
       {event.description ? <p class="muted-dk extra desc">{event.description}</p> : null}
+    </div>
+  );
+}
+
+/** The graphite strip on top of the small pages (link not found, cancel), so they read as the same product. */
+export function BrandBand(props: { name?: string }) {
+  return (
+    <div class="band">
+      <HoldBayMark />
+      {props.name ? <span class="muted-dk">{props.name}</span> : null}
     </div>
   );
 }

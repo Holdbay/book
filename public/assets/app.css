@@ -9,6 +9,16 @@
   font-display: swap;
   src: url("/assets/fonts/host-grotesk-latin.woff2") format("woff2");
 }
+/* Arial resized to Host Grotesk's width and line metrics (measured in Chromium), so the brief
+   moment before the font arrives doesn't reflow the page when it swaps in. */
+@font-face {
+  font-family: "Host Grotesk Fallback";
+  src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Helvetica");
+  size-adjust: 103.9%;
+  ascent-override: 98.2%;
+  descent-override: 30.8%;
+  line-gap-override: 0%;
+}
 
 :root {
   --bg: #E3E4E0;
@@ -31,6 +41,10 @@
   --r-card: 16px;
   --r-ctl: 9px;
   --r-day: 8px;
+  --sk: #ECEDE9;
+  --sk-dk: #2A2E32;
+  --hover-dk: #383D42;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
 * { box-sizing: border-box; }
@@ -39,7 +53,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font-family: "Host Grotesk", "Helvetica Neue", Arial, sans-serif;
+  font-family: "Host Grotesk", "Host Grotesk Fallback", "Helvetica Neue", Arial, sans-serif;
   font-size: 16px;
   line-height: 1.5;
 }
@@ -54,7 +68,7 @@ button:disabled { cursor: default; }
 .wrap-any { overflow-wrap: anywhere; }
 
 /* The card sits in the middle of the window on desktop; a phone starts at the top. */
-.page { min-height: 100vh; min-height: 100dvh; padding: 40px 24px; display: flex; flex-direction: column; justify-content: center; }
+.page { min-height: 100vh; min-height: 100dvh; padding: 40px 24px; display: flex; flex-direction: column; justify-content: flex-start; }
 .wrap { width: 100%; max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
 .wrap.narrow { max-width: 560px; }
 .foot { margin: 0; font-size: 13px; color: var(--muted); }
@@ -64,6 +78,10 @@ button:disabled { cursor: default; }
 .pane-dk { flex: 1 1 400px; background: var(--graphite); color: var(--text-dk); gap: 26px; }
 .pane-lt { flex: 1.2 1 440px; background: var(--paper); }
 .panel { background: var(--paper); border-radius: var(--r-card); padding: 28px; display: flex; flex-direction: column; gap: 16px; align-items: flex-start; }
+.card-col { flex-direction: column; flex-wrap: nowrap; }
+.card-col .panel { border-radius: 0; }
+.band { background: var(--graphite); color: var(--text-dk); padding: 18px 28px; display: flex; align-items: center; gap: 12px; }
+.band .mark { width: 32px; height: 32px; }
 
 .h1 { margin: 0; font-size: 38px; line-height: 1.05; font-weight: 600; letter-spacing: -0.015em; }
 .h2 { margin: 0; font-size: 30px; line-height: 1.1; font-weight: 600; letter-spacing: -0.01em; }
@@ -85,11 +103,13 @@ button:disabled { cursor: default; }
 .cal-nav { display: flex; gap: 4px; }
 .icon-btn { width: 44px; height: 44px; border: 1px solid var(--line-dk); background: transparent; border-radius: var(--r-ctl); color: var(--text-dk); display: flex; align-items: center; justify-content: center; }
 .icon-btn:disabled { opacity: 0.4; }
+.icon-btn:not(:disabled):hover { background: var(--graphite-2); }
 .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; text-align: center; }
 .cal-wd { font-size: 13px; color: var(--dim-dk); padding-bottom: 2px; }
 .day { height: 44px; border: 0; border-radius: var(--r-day); font-size: 16px; font-variant-numeric: tabular-nums; background: transparent; color: var(--dim-dk); font-weight: 400; }
 .day.open { background: var(--graphite-2); color: var(--text-dk); font-weight: 600; }
 .day.sel { background: var(--brass); color: var(--on-brass); font-weight: 600; }
+.day.open:not(.sel):hover { background: var(--hover-dk); }
 .day.blank { visibility: hidden; }
 .cal-note { margin: 0; font-size: 13px; color: var(--dim-dk); }
 
@@ -99,8 +119,10 @@ button:disabled { cursor: default; }
 .chosen-day { font-size: 22px; font-weight: 600; line-height: 1.2; }
 .chosen-time { color: var(--brass); font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .btn-line-dk { height: 44px; padding: 0 16px; margin-top: 4px; border: 1px solid var(--line-dk); background: transparent; color: var(--text-dk); border-radius: var(--r-ctl); font-weight: 600; }
+.btn-line-dk:hover { background: var(--graphite-2); }
 
-/* Right pane */
+/* Right pane. book.js puts each step in one .step box so it can fade in as a unit. */
+.step { display: flex; flex-direction: column; gap: 22px; flex: 1 1 auto; min-height: 0; }
 .state { display: flex; flex-direction: column; gap: 10px; }
 .tz-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: 15px; }
 /* Time zone picker: a button that opens a list. Popover on desktop, bottom sheet on a phone. */
@@ -132,6 +154,7 @@ button:disabled { cursor: default; }
 .slot-group-head b { font-weight: 600; }
 .slot-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .slot { height: 48px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--paper); color: var(--ink); font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.slot:not([aria-pressed="true"]):hover { border-color: var(--ink); background: var(--soft); }
 .slot[aria-pressed="true"] { background: var(--graphite); border-color: var(--graphite); color: var(--brass); }
 .box { background: var(--soft); border-radius: var(--r-ctl); padding: 24px; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
 .box p { margin: 0; }
@@ -148,7 +171,9 @@ button:disabled { cursor: default; }
 .btn-brass { background: var(--brass); color: var(--on-brass); border-color: var(--brass); }
 .btn-brass:hover { color: var(--on-brass); background: #C9A35C; }
 .btn-brass:disabled { background: var(--bg); border-color: var(--bg); color: var(--muted); }
-.btn-brass[aria-busy="true"] { opacity: 0.7; }
+/* Working: stays brass with a small ring, so it reads as "on it", not as switched off. */
+.btn-brass[aria-busy="true"] { background: var(--brass); border-color: var(--brass); color: var(--on-brass); cursor: progress; gap: 10px; }
+.btn[aria-busy="true"]::before { content: ""; width: 14px; height: 14px; flex: none; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; }
 .btn-line { background: transparent; color: var(--ink); border-color: var(--ink); height: 44px; padding: 0 18px; font-weight: 600; }
 .btn-line:hover { color: var(--ink); background: var(--soft); }
 .btn-danger { background: var(--danger); color: #FFFFFF; border-color: var(--danger); }
@@ -168,6 +193,7 @@ button:disabled { cursor: default; }
 .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 
 /* Done + manage */
+.done-mark { width: 44px; height: 44px; border-radius: 50%; background: var(--brass); color: var(--on-brass); display: flex; align-items: center; justify-content: center; margin-bottom: 6px; }
 .facts { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 24px; row-gap: 12px; border-top: 1px solid var(--bg); padding-top: 18px; width: 100%; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; font-weight: 600; }
@@ -194,6 +220,44 @@ button:disabled { cursor: default; }
 .plain-list form { margin: 0; }
 .two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px 20px; }
 .span-2 { grid-column: 1 / -1; }
+
+/* Skeleton: the same boxes as the loaded page, in a flat tint. */
+.sk { display: block; background: var(--sk); border-radius: 6px; }
+.sk-h2 { width: 11em; max-width: 75%; height: 0.78em; margin: 0.16em 0; border-radius: 7px; }
+.sk-h3 { width: 9em; height: 0.85em; margin: 0.325em 0; }
+.sk-line { width: 15em; max-width: 90%; height: 0.85em; margin: 0.325em 0; }
+.sk-month { width: 7.5em; height: 0.85em; margin: 0.325em 0; }
+.sk-dk { background: var(--sk-dk); }
+.sk-tz { width: 150px; height: 40px; border-radius: var(--r-ctl); }
+.sk-gh { width: 76px; height: 12px; margin: 5.25px 0; }
+.sk-gh-r { width: 50px; }
+.sk-slot { height: 48px; border-radius: var(--r-ctl); }
+.day.sk-day { display: block; background: var(--sk-dk); }
+.cal-grid.wait .day:not(.blank):not(.sk-day) { color: var(--line-dk); }
+
+/* Wide screens: calendar and times side by side, the card in the middle of the window.
+   The times pane takes its height from the calendar (contain: size) and scrolls its own list
+   on a long day, so the card is one fixed size and never moves. */
+@media (min-width: 900px) {
+  .page { justify-content: center; padding-top: 32px; padding-bottom: 32px; }
+  .card:not(.card-col) { flex-wrap: nowrap; }
+  #hb-right { contain: size; overflow-y: auto; }
+  #hb-right .slots { flex: 0 1 auto; min-height: 0; overflow-y: auto; margin-right: -12px; padding-right: 12px; scrollbar-width: thin; }
+  /* On a long day the list scrolls; its "Morning / Evening" line stays on top of its times. */
+  #hb-right .slot-group-head { position: sticky; top: 0; z-index: 1; background: var(--paper); }
+}
+
+/* A short laptop window (or a 720p screen recording): tighten the card so it fits whole. */
+@media (min-width: 900px) and (max-height: 820px) {
+  .page { padding-top: 20px; padding-bottom: 20px; }
+  .pane { padding: 28px 32px; gap: 18px; }
+  .pane-dk { gap: 20px; }
+  .h1 { font-size: 32px; }
+  .host { gap: 10px; }
+  .cal { padding-top: 16px; gap: 8px; }
+  .day { height: 38px; }
+  .icon-btn { width: 40px; height: 40px; }
+}
 
 @media (max-width: 860px) {
   .admin-grid { grid-template-columns: minmax(0, 1fr); }
@@ -222,6 +286,7 @@ button:disabled { cursor: default; }
   .tz-list { padding: 4px 10px 16px; }
   .tz-opt { min-height: 52px; }
   .panel { border-radius: 0; padding: 24px 20px; }
+  .band { padding: 16px 20px; }
   .admin-head { padding: 24px 20px 0; }
   .two-col { grid-template-columns: minmax(0, 1fr); }
   .hours-row { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
@@ -230,12 +295,32 @@ button:disabled { cursor: default; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .slot, .day, .btn { transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease; }
+  .slot, .day, .btn, .icon-btn, .tz-btn, .btn-line-dk, .tz-opt { transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease; }
+  /* A new step, day or month: a short fade up, under 0.2 s, so it reads as one move. */
+  .step.in, #hb-left-step > .in { animation: step-in 200ms var(--ease-out) both; }
+  /* Open days light up when their month arrives. */
+  .cal-grid.reveal .day.open { animation: day-in 260ms ease-out both; }
+  .sk, .cal-grid.wait .day:not(.blank) { animation: sk-pulse 1.3s ease-in-out infinite; }
+  .btn[aria-busy="true"]::before { animation: spin 700ms linear infinite; }
+  .done-mark { animation: mark-in 280ms var(--ease-out) both; }
+  .tz-pop[open] { animation: pop-in 140ms var(--ease-out); }
+  .tz-pop.closing { animation: pop-out 110ms ease-in forwards; }
   @media (max-width: 600px) {
-    .tz-pop[open] { animation: tz-up 180ms ease-out; }
-    .tz-pop[open]::backdrop { animation: tz-fade 180ms ease-out; }
+    .tz-pop[open] { animation: tz-up 200ms var(--ease-out); }
+    .tz-pop[open]::backdrop { animation: tz-fade 200ms ease-out; }
+    .tz-pop.closing { animation: tz-down 170ms ease-in forwards; }
+    .tz-pop.closing::backdrop { animation: tz-fade-out 170ms ease-in forwards; }
   }
 }
 
+@keyframes step-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes day-in { from { background-color: transparent; color: var(--line-dk); } }
+@keyframes sk-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes mark-in { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: none; } }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@keyframes pop-out { to { opacity: 0; transform: translateY(-4px); } }
 @keyframes tz-up { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes tz-down { to { transform: translateY(100%); } }
 @keyframes tz-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tz-fade-out { to { opacity: 0; } }
