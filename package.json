@@ -1,0 +1,50 @@
+{
+  "name": "holdbay-book",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "predev": "node scripts/asset-version.mjs",
+    "predeploy": "node scripts/asset-version.mjs",
+    "dev": "wrangler dev --test-scheduled",
+    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "hono": "^5.0.3"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261216.1",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.175.0"
+  },
+  "license": "MIT",
+  "cloudflare": {
+    "bindings": {
+      "TOKEN_SECRET": {
+        "description": "A long random string that signs the reschedule and cancel links. Run `openssl rand -hex 32` and paste the result. Changing it later breaks links already sent."
+      },
+      "PUBLIC_URL": {
+        "description": "The address your booking page lives at, like https://book.example.com, with no slash at the end. Leave it empty to use the workers.dev address; reminder emails then go out without a reschedule link."
+      },
+      "MAIL_FROM": {
+        "description": "Sender address on a domain you onboarded in Email Service, like bookings@example.com. Leave it empty and the app still takes bookings, it just sends no email."
+      },
+      "MAIL_FROM_NAME": {
+        "description": "Name shown as the sender, like Acme Bookings."
+      },
+      "HOST_EMAIL": {
+        "description": "Where new booking, reschedule and cancel notices go. Leave it empty to skip host emails."
+      },
+      "ACCESS_TEAM_DOMAIN": {
+        "description": "Your Cloudflare Access team domain, like yourteam.cloudflareaccess.com. /admin stays locked until this and ACCESS_AUD are set."
+      },
+      "ACCESS_AUD": {
+        "description": "The Application Audience (AUD) tag of the Access application that protects /admin."
+      }
+    }
+  }
+}
