@@ -358,7 +358,11 @@ admin.get("/", async (c) => {
   const msg = c.req.query("msg");
   const notices: Record<string, { kind: "ok" | "error"; text: string }> = {
     saved: { kind: "ok", text: "Saved." },
-    cancelled: { kind: "ok", text: "Cancelled. The guest got an email." },
+    hours_saved: { kind: "ok", text: "Weekly hours saved." },
+    off_added: { kind: "ok", text: "Day off added." },
+    off_removed: { kind: "ok", text: "Day off removed." },
+    page_saved: { kind: "ok", text: "Booking page saved." },
+    cancelled: { kind: "ok", text: "Call cancelled. The guest got an email." },
     bad_hours: { kind: "error", text: "Each day needs a start before its end, on a 15-minute mark. Nothing was saved." },
     bad_day: { kind: "error", text: "Pick a date first." },
     bad_event: { kind: "error", text: "Check the fields: the title can't be empty, and the meeting link has to start with https://. Nothing was saved." },
@@ -386,7 +390,7 @@ admin.post("/hours", async (c) => {
     if (!s && !e) continue;
     const sm = hhmmToMinutes(s);
     const em = hhmmToMinutes(e);
-    if (sm === null || em === null || sm >= em || sm % 15 || em % 15) return c.redirect("/admin?msg=bad_hours", 303);
+    if (sm === null || em === null || sm >= em || sm % 15 || em % 15) return c.redirect("/admin?msg=bad_hours#hours", 303);
     rows.push({ weekday: d, start: sm, end: em });
   }
   const db = c.env.DB;
@@ -394,20 +398,20 @@ admin.post("/hours", async (c) => {
     db.prepare("DELETE FROM weekly_hours"),
     ...rows.map((r) => db.prepare("INSERT INTO weekly_hours (weekday, start_min, end_min) VALUES (?, ?, ?)").bind(r.weekday, r.start, r.end)),
   ]);
-  return c.redirect("/admin?msg=saved", 303);
+  return c.redirect("/admin?msg=hours_saved#hours", 303);
 });
 
 admin.post("/blocked", async (c) => {
   const day = String((await c.req.parseBody()).day ?? "");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return c.redirect("/admin?msg=bad_day", 303);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return c.redirect("/admin?msg=bad_day#days-off", 303);
   await c.env.DB.prepare("INSERT OR IGNORE INTO blocked_days (day) VALUES (?)").bind(day).run();
-  return c.redirect("/admin?msg=saved", 303);
+  return c.redirect("/admin?msg=off_added#days-off", 303);
 });
 
 admin.post("/blocked/remove", async (c) => {
   const day = String((await c.req.parseBody()).day ?? "");
   await c.env.DB.prepare("DELETE FROM blocked_days WHERE day = ?").bind(day).run();
-  return c.redirect("/admin?msg=saved", 303);
+  return c.redirect("/admin?msg=off_removed#days-off", 303);
 });
 
 admin.post("/event", async (c) => {
@@ -435,7 +439,7 @@ admin.post("/event", async (c) => {
     ahead < 1 ||
     ahead > 365
   ) {
-    return c.redirect("/admin?msg=bad_event", 303);
+    return c.redirect("/admin?msg=bad_event#page", 303);
   }
   const db = c.env.DB;
   const ev = await db.prepare("SELECT id FROM event_types ORDER BY id LIMIT 1").first<{ id: number }>();
@@ -450,13 +454,13 @@ admin.post("/event", async (c) => {
     set("min_notice_min", String(noticeH * 60)),
     set("max_days_ahead", String(ahead)),
   ]);
-  return c.redirect("/admin?msg=saved", 303);
+  return c.redirect("/admin?msg=page_saved#page", 303);
 });
 
 admin.post("/bookings/:id/cancel", async (c) => {
   const db = c.env.DB;
   const booking = await db.prepare("SELECT * FROM bookings WHERE id = ?").bind(c.req.param("id")).first<Booking>();
-  if (!booking) return c.redirect("/admin", 303);
+  if (!booking) return c.redirect("/admin#bookings", 303);
   const [settings, event] = await Promise.all([getSettings(db), getEventById(db, booking.event_id)]);
   if (event) await cancelBooking(c, booking, settings, event, false);
   return c.redirect("/admin?msg=cancelled", 303);

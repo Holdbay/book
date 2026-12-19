@@ -13,6 +13,9 @@
 /assets/book.js
   Content-Type: text/javascript; charset=utf-8
 
+/assets/admin.js
+  Content-Type: text/javascript; charset=utf-8
+
 /assets/fonts/OFL.txt
   Content-Type: text/plain; charset=utf-8
 

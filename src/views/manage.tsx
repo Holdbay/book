@@ -1,12 +1,14 @@
 import type { Booking, EventType, Settings } from "../db";
 import { formatWhen } from "../time";
-import { HostBlock, Layout, locationLabel } from "./layout";
+import { BrandBand, HostBlock, Layout, locationLabel } from "./layout";
 
 export function MessagePage(props: { title: string; body: string; link?: { href: string; label: string } }) {
   return (
     <Layout title={props.title}>
       <main class="page">
         <div class="wrap narrow">
+          <div class="card card-col">
+          <BrandBand />
           <div class="panel">
             <h1 class="h2">{props.title}</h1>
             <p class="muted">{props.body}</p>
@@ -16,7 +18,7 @@ export function MessagePage(props: { title: string; body: string; link?: { href:
               </a>
             ) : null}
           </div>
-          <p class="foot">Booking by HoldBay</p>
+          </div>
         </div>
       </main>
     </Layout>
@@ -70,7 +72,6 @@ export function ManagePage(props: { settings: Settings; event: EventType; bookin
               )}
             </section>
           </div>
-          <p class="foot">Booking by HoldBay</p>
         </div>
       </main>
     </Layout>
@@ -83,6 +84,8 @@ export function CancelConfirmPage(props: { settings: Settings; event: EventType;
     <Layout title="Cancel this call?">
       <main class="page">
         <div class="wrap narrow">
+          <div class="card card-col">
+          <BrandBand name={settings.host_name} />
           <div class="panel">
             <h1 class="h2">Cancel this call?</h1>
             <p class="muted">
@@ -101,7 +104,7 @@ export function CancelConfirmPage(props: { settings: Settings; event: EventType;
               </a>
             </div>
           </div>
-          <p class="foot">Booking by HoldBay</p>
+          </div>
         </div>
       </main>
     </Layout>

@@ -10,6 +10,14 @@
   var DAY = 86400000;
   var RESCHED = cfg.mode === "reschedule";
 
+  // Focus rings are for keyboard use. A click or tap marks the page as "mouse" so a ring
+  // never shows after one (the script moves focus after some clicks); Tab or an arrow key
+  // marks it "key" again so keyboard users always see where they are.
+  var root = document.documentElement;
+  var NAV_KEYS = { Tab: 1, ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1, Home: 1, End: 1, PageUp: 1, PageDown: 1 };
+  document.addEventListener("pointerdown", function () { root.setAttribute("data-input", "mouse"); }, true);
+  document.addEventListener("keydown", function (e) { if (NAV_KEYS[e.key]) root.setAttribute("data-input", "key"); }, true);
+
   // ---------- time helpers ----------
   var fmtCache = {};
   function fmt(tz, opts) {
@@ -31,7 +39,7 @@
     return p ? p.value : tz;
   }
   function city(tz) { var s = tz.split("/"); return s[s.length - 1].replace(/_/g, " "); }
-  function zoneName(tz) { return city(tz) + " time (" + zoneAbbr(tz) + ")"; }
+  function zoneName(tz) { var a = zoneAbbr(tz), c = city(tz); return a === c ? c : c + " time (" + a + ")"; }
   var WD = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   function weekdayOf(y, m, d) { return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); }
@@ -99,8 +107,13 @@
     name: "", email: "", note: "",
     fieldErr: {},
     done: null,
-    autoAdvanced: false
+    autoAdvanced: false,
+    shown: {}            // "y-m" -> true once its open days were drawn
   };
+  var card = document.getElementById("hb-card");
+  var wide = window.matchMedia("(min-width: 900px)");
+  var calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+  var lastRightKey = "", lastLeftKey = "";
   var p0 = parts(now, st.tz);
   st.view = { y: p0.y, m: p0.m };
   var lastP = parts(now + cfg.maxDaysAhead * DAY, st.tz);
@@ -109,19 +122,28 @@
   function maxView() { return { y: lastP.y, m: lastP.m }; }
 
   function monthKey(v) { return v.y + "-" + v.m; }
-  function loadMonth(v) {
+  function loadMonth(v, quiet) {
     var k = monthKey(v);
     var c = st.cache[k];
     if (c && (c.status === "ok" || c.status === "loading")) return;
+    var tz = st.tz;
     st.cache[k] = { status: "loading", slots: [] };
     var from = Date.UTC(v.y, v.m - 1, 1) - 2 * DAY;
     var to = Date.UTC(v.y, v.m, 1) + 2 * DAY;
     var url = "/api/slots?event=" + encodeURIComponent(cfg.event) + "&from=" + from + "&to=" + to + (cfg.token ? "&token=" + encodeURIComponent(cfg.token) : "");
     fetch(url, { headers: { Accept: "application/json" } })
       .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
-      .then(function (j) { st.cache[k] = { status: "ok", slots: j.slots || [] }; render(); })
-      .catch(function () { st.cache[k] = { status: "error", slots: [] }; render(); });
+      .then(function (j) { if (tz !== st.tz) return; st.cache[k] = { status: "ok", slots: j.slots || [] }; settled(k); })
+      .catch(function () { if (tz !== st.tz) return; if (quiet) { delete st.cache[k]; return; } st.cache[k] = { status: "error", slots: [] }; settled(k); });
+    if (!quiet) render();
+  }
+  // Draw only when the month that came back is the one on screen. Then fetch the next month
+  // quietly, so "Next month" opens with its times already there.
+  function settled(k) {
+    if (k !== monthKey(st.view)) return;
     render();
+    var i = monthIdx(st.view) + 1;
+    if (i <= monthIdx(maxView())) loadMonth({ y: Math.floor(i / 12), m: (i % 12) + 1 }, true);
   }
 
   function byDay(slots) {
@@ -159,12 +181,16 @@
       var title = MONTHS[st.view.m - 1] + " " + st.view.y;
       var prevOff = monthIdx(st.view) <= monthIdx(minView());
       var nextOff = monthIdx(st.view) >= monthIdx(maxView());
-      var grid = h("div", { class: "cal-grid" });
+      var loading = month.status !== "ok";
+      var mk = monthKey(st.view);
+      // Fade the open days in only when this month was on screen while its times loaded.
+      var reveal = !loading && st.shown[mk] === "waited";
+      if (loading) { if (!st.shown[mk]) st.shown[mk] = "waited"; } else st.shown[mk] = true;
+      var grid = h("div", { class: "cal-grid" + (month.status === "loading" ? " wait" : "") + (reveal ? " reveal" : "") });
       ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].forEach(function (w) { grid.appendChild(h("div", { class: "cal-wd", "aria-hidden": "true", text: w })); });
       var lead = weekdayOf(st.view.y, st.view.m, 1);
       for (var i = 0; i < lead; i++) grid.appendChild(h("span", { class: "day blank", "aria-hidden": "true" }));
       var dim = new Date(Date.UTC(st.view.y, st.view.m, 0)).getUTCDate();
-      var loading = month.status !== "ok";
       for (var d = 1; d <= dim; d++) {
         (function (d) {
           var k = st.view.y + "-" + (st.view.m < 10 ? "0" : "") + st.view.m + "-" + (d < 10 ? "0" : "") + d;
@@ -181,6 +207,8 @@
           }));
         })(d);
       }
+      // Always six rows, so the calendar (and the card) keeps one height from month to month.
+      for (var t = lead + dim; t < 42; t++) grid.appendChild(h("span", { class: "day blank", "aria-hidden": "true" }));
       leftStep.appendChild(h("div", { class: "cal" }, [
         h("div", { class: "cal-head" }, [
           h("h2", { class: "h3", text: title, "aria-live": "polite" }),
@@ -207,13 +235,27 @@
 
   // ---------- render: right pane ----------
   function heading(text) { return h("h2", { class: "h2", tabindex: "-1", id: "hb-step-title", text: text }); }
+
+  // ---------- skeleton ----------
+  // Same boxes, same sizes as the real thing, so nothing moves when the times arrive.
+  // The server draws an identical first frame (src/views/booking.tsx).
+  function sk(cls, tag) { return h(tag || "span", { class: "sk " + cls, "aria-hidden": "true" }); }
+  function skSlots() {
+    var wrap = h("div", { class: "slots", "aria-hidden": "true" });
+    [3, 6].forEach(function (n) {
+      var grid = h("div", { class: "slot-grid" });
+      for (var i = 0; i < n; i++) grid.appendChild(sk("sk-slot"));
+      wrap.appendChild(h("div", { class: "slot-group" }, [h("div", { class: "slot-group-head" }, [sk("sk-gh"), sk("sk-gh sk-gh-r")]), grid]));
+    });
+    return wrap;
+  }
   function focusRight() {
     setTimeout(function () {
       var t = document.getElementById("hb-step-title");
       if (!t) return;
       t.focus({ preventScroll: true });
       // On a phone the times sit under the calendar, so bring them up.
-      if (window.matchMedia("(max-width: 600px)").matches) t.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      if (window.matchMedia("(max-width: 600px)").matches) t.scrollIntoView({ block: "start", behavior: calm.matches ? "auto" : "smooth" });
     }, 0);
   }
 
@@ -228,15 +270,29 @@
     list.forEach(function (z) { if (zones.indexOf(z) < 0 && z.indexOf("/") > 0 && z.indexOf("Etc/") !== 0) out.push(z); });
     return out;
   })();
-  function zoneLabel(z) { return city(z) + " (" + zoneAbbr(z) + ")"; }
+  function zoneLabel(z) { var a = zoneAbbr(z), c = city(z); return a === c ? c : c + " (" + a + ")"; }
   function isPhone() { return window.matchMedia("(max-width: 600px)").matches; }
 
   function setTz(z) {
     if (z === st.tz) return;
     st.tz = z;
     var p = parts(Date.now(), st.tz);
+    var today = dayKey(p);
     lastP = parts(Date.now() + cfg.maxDaysAhead * DAY, st.tz);
-    st.cache = {}; st.view = { y: p.y, m: p.m }; st.day = null; st.slot = null; st.autoAdvanced = false;
+    st.cache = {};
+    // Keep the day the guest picked; only its times change with the zone. A day that is now
+    // in the past or beyond the booking window falls back to this month.
+    var keep = st.day && st.day >= today && st.day <= dayKey(lastP) ? st.day : null;
+    if (keep) {
+      var a = keep.split("-").map(Number);
+      st.view = { y: a[0], m: a[1] };
+      // The chosen time stays only if it still falls on that day in the new zone.
+      if (st.slot && dayKey(parts(st.slot, st.tz)) !== keep) st.slot = null;
+      st.autoAdvanced = true;
+    } else {
+      st.view = { y: p.y, m: p.m }; st.slot = null; st.autoAdvanced = false;
+    }
+    st.day = keep;
     loadMonth(st.view); render();
   }
 
@@ -249,7 +305,7 @@
     var x = svg("M4 4l8 8M12 4l-8 8");
     var head = h("div", { class: "tz-head" }, [
       h("h2", { id: "hb-tz-title", tabindex: "-1", text: "Time zone" }),
-      h("button", { type: "button", class: "tz-close", "aria-label": "Close", on: { click: function () { dlg.close(); } } }, [x])
+      h("button", { type: "button", class: "tz-close", "aria-label": "Close", on: { click: function () { hide(); } } }, [x])
     ]);
     dlg.appendChild(head);
     dlg.appendChild(h("div", { class: "tz-search" }, [input]));
@@ -300,7 +356,16 @@
       opts.forEach(function (o, i) { if (o.getAttribute("data-z") === st.tz) cur = i; });
       setActive(q ? (opts.length ? 0 : -1) : cur, true);
     }
-    function choose(z) { dlg.close(); setTz(z); }
+    function choose(z) { hide(); setTz(z); }
+    // Let the menu (or the sheet on a phone) animate out before the dialog closes.
+    var hiding = 0;
+    function hide() {
+      if (!dlg.open || hiding) return;
+      if (calm.matches) { dlg.close(); return; }
+      dlg.classList.add("closing");
+      hiding = setTimeout(function () { hiding = 0; dlg.classList.remove("closing"); dlg.close(); }, isPhone() ? 170 : 110);
+    }
+    dlg.addEventListener("cancel", function (e) { e.preventDefault(); hide(); });
     function place() {
       if (!dlg.open || isPhone()) { dlg.style.top = dlg.style.left = ""; return; }
       var b = document.getElementById("hb-tz");
@@ -324,7 +389,7 @@
     dlg.addEventListener("click", function (e) {
       if (e.target !== dlg) return;
       var r = dlg.getBoundingClientRect();
-      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dlg.close();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) hide();
     });
     dlg.addEventListener("close", function () {
       var b = document.getElementById("hb-tz");
@@ -362,16 +427,35 @@
       st.autoAdvanced = true; shift(1); return;
     }
 
-    var head = [heading(RESCHED ? "Pick a new time" : st.day && month.status === "ok" ? longDay(st.day) : "Pick a day")];
+    var ready = month.status === "ok";
+    var waiting = month.status === "loading";
+    var title = RESCHED ? "Pick a new time" : month.status === "error" ? "Times didn't load" : st.day ? longDay(st.day) : "Pick a day";
+    var head = [waiting && !RESCHED ? h("p", { class: "h2" }, [sk("sk-h2")]) : heading(title)];
     if (RESCHED && cfg.current) head.push(h("p", { class: "muted", text: "Your current time: " + shortDay(dayKey(parts(cfg.current.startMs, st.tz))) + " at " + timeLabel(cfg.current.startMs, st.tz) }));
-    if (RESCHED && st.day && month.status === "ok") head.push(h("p", { class: "h3", text: longDay(st.day) }));
+    if (RESCHED && ready && st.day) head.push(h("p", { class: "h3", text: longDay(st.day) }));
+    else if (RESCHED && waiting) head.push(h("p", { class: "h3" }, [sk("sk-h3")]));
     head.push(tzSelect());
     kids.push(h("div", { class: "state" }, head));
 
     if (st.banner) kids.push(h("div", { class: "banner", role: "alert", text: st.banner }));
 
+    var has = st.slot !== null;
+    var cta = RESCHED ? (has ? (st.busy ? "Moving to " + timeLabel(st.slot, st.tz) : "Move to " + timeLabel(st.slot, st.tz)) : "Move my call") : "Continue";
+    function bar() {
+      return h("div", { class: "bar" }, [
+        h("div", { class: "bar-time" }, [h("span", { text: "Your time" }), h("span", { text: has ? shortDay(st.day) + " at " + timeLabel(st.slot, st.tz) : "Pick a time" })]),
+        h("button", { type: "button", id: "hb-continue", class: "btn btn-brass", disabled: !has || st.busy, "aria-busy": st.busy ? "true" : "false", text: cta,
+          on: { click: function () {
+            if (!has) return;
+            if (RESCHED) { submitReschedule(); return; }
+            st.step = "details"; st.fail = ""; st.tried = false; render(); focusRight();
+          } } })
+      ]);
+    }
     if (month.status === "loading") {
-      kids.push(h("p", { class: "muted", role: "status", text: "Loading open times..." }));
+      kids.push(h("p", { class: "sr-only", role: "status", text: "Loading open times" }));
+      kids.push(skSlots());
+      kids.push(bar());
     } else if (month.status === "error") {
       kids.push(h("div", { class: "box", role: "alert" }, [
         h("p", { text: "We couldn't load open times. Check your connection and try again." }),
@@ -385,6 +469,10 @@
       ]));
     } else {
       var list = month.days[st.day] || [];
+      if (!list.length) {
+        kids.push(h("div", { class: "box" }, [h("p", { text: "No open times on " + shortDay(st.day) + " in " + zoneLabel(st.tz) + ". Pick another day on the calendar." })]));
+        return kids;
+      }
       var groups = [["Morning", []], ["Afternoon", []], ["Evening", []]];
       list.forEach(function (ms) { var hr = parts(ms, st.tz).h; groups[hr < 12 ? 0 : hr < 17 ? 1 : 2][1].push(ms); });
       var wrap = h("div", { class: "slots" });
@@ -401,18 +489,8 @@
         ]));
       });
       kids.push(wrap);
-      var has = st.slot !== null;
-      var cta = RESCHED ? (has ? (st.busy ? "Moving..." : "Move to " + timeLabel(st.slot, st.tz)) : "Move my call") : "Continue";
       if (st.fail) kids.push(failBanner());
-      kids.push(h("div", { class: "bar" }, [
-        h("div", { class: "bar-time" }, [h("span", { text: "Your time" }), h("span", { text: has ? shortDay(st.day) + " at " + timeLabel(st.slot, st.tz) : "Pick a time" })]),
-        h("button", { type: "button", id: "hb-continue", class: "btn btn-brass", disabled: !has || st.busy, "aria-busy": st.busy ? "true" : "false", text: cta,
-          on: { click: function () {
-            if (!has) return;
-            if (RESCHED) { submitReschedule(); return; }
-            st.step = "details"; st.fail = ""; st.tried = false; render(); focusRight();
-          } } })
-      ]));
+      kids.push(bar());
     }
     return kids;
   }
@@ -447,7 +525,7 @@
       st.fail ? failBanner() : null,
       h("div", { class: "bar" }, [
         h("span", { class: "bar-hint", text: "You can reschedule or cancel from the email." }),
-        h("button", { type: "submit", class: "btn btn-brass", disabled: st.busy, "aria-busy": st.busy ? "true" : "false", text: st.busy ? "Booking " + t + "..." : "Book " + t })
+        h("button", { type: "submit", class: "btn btn-brass", disabled: st.busy, "aria-busy": st.busy ? "true" : "false", text: st.busy ? "Booking " + t : "Book " + t })
       ])
     ]);
     return [form];
@@ -455,7 +533,10 @@
 
   function renderDone() {
     var d = st.done;
+    var tick = svg("M3.5 8.5l3 3L12.5 5");
+    tick.setAttribute("width", "22"); tick.setAttribute("height", "22");
     return [h("div", { class: "state", role: "status" }, [
+      h("span", { class: "done-mark" }, [tick]),
       heading(RESCHED ? "Your call is moved" : "You're booked"),
       h("p", { class: "muted", text: RESCHED ? "The updated invite is on its way to your inbox." : "The invite is on its way to your inbox." })
     ]), h("dl", { class: "facts" }, [
@@ -470,12 +551,38 @@
     if (st.view && !st.cache[monthKey(st.view)]) loadMonth(st.view);
     var kids = st.step === "pick" ? renderPick(month) : st.step === "details" ? renderDetails() : renderDone();
     if (!kids) return;
+    // A new step, day or month fades in; picking a time inside the same list redraws in place.
+    var rightKey = st.step + "|" + st.tz + "|" + (st.step === "pick" ? monthKey(st.view) + "|" + month.status + "|" + st.day : "");
+    var leftKey = st.step + "|" + st.tz + "|" + (st.step === "pick" ? monthKey(st.view) : "");
     renderLeft(month);
+    if (leftKey !== lastLeftKey && lastLeftKey && leftStep.firstChild) leftStep.firstChild.classList.add("in");
     var active = document.activeElement && document.activeElement.id;
+    var oldSlots = right.querySelector(".slots");
+    var scroll = rightKey === lastRightKey && oldSlots ? oldSlots.scrollTop : 0;
+    var step = h("div", { class: "step" + (rightKey !== lastRightKey && lastRightKey ? " in" : "") });
+    kids.forEach(function (k) { if (k) step.appendChild(k); });
     right.textContent = "";
-    kids.forEach(function (k) { if (k) right.appendChild(k); });
+    right.appendChild(step);
+    if (scroll) { var ns = right.querySelector(".slots"); if (ns) ns.scrollTop = scroll; }
+    lastRightKey = rightKey; lastLeftKey = leftKey;
+    lockHeight();
     if (active && active !== "hb-step-title") { var el = document.getElementById(active); if (el) el.focus(); }
   }
+
+  // On a wide screen the card keeps the height of the calendar step through every step,
+  // so it never jumps while it sits in the middle of the window.
+  function lockHeight() {
+    if (!card) return;
+    if (!wide.matches) { card.style.minHeight = ""; return; }
+    if (st.step !== "pick") return;
+    var hgt = left.offsetHeight;
+    if (hgt > (parseFloat(card.style.minHeight) || 0)) card.style.minHeight = hgt + "px";
+  }
+  var resizeT = 0;
+  window.addEventListener("resize", function () {
+    clearTimeout(resizeT);
+    resizeT = setTimeout(function () { if (card && st.step === "pick") { card.style.minHeight = ""; lockHeight(); } else lockHeight(); }, 120);
+  });
 
   // ---------- submit ----------
   function takenBack(ms) {
