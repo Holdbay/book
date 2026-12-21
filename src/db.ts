@@ -64,6 +64,9 @@ export interface Booking {
   cancelled_ms: number | null;
   remind_24h_ms: number | null;
   remind_1h_ms: number | null;
+  review_sent_ms?: number | null;
+  review_clicked_ms?: number | null;
+  no_show?: number;
 }
 
 export interface WeeklyHours {

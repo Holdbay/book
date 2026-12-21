@@ -7,7 +7,8 @@ import { hhmmToMinutes, isValidTimeZone, MIN, DAY } from "./time";
 import { hashToken, isTokenShape, newId, tokenFor } from "./tokens";
 import { AdminPage } from "./views/admin";
 import { BookingPage, type BookingConfig } from "./views/booking";
-import { CancelConfirmPage, ManagePage, MessagePage } from "./views/manage";
+import { CancelConfirmPage, ManagePage, MessagePage, OptOutPage } from "./views/manage";
+import { getReviewSettings, REVIEW_DELAYS_MIN, REVIEW_URL_RE, reviewStats, runReviewRequests, verifySig } from "./reviews";
 
 type App = { Bindings: Env; Variables: { admin: string } };
 const app = new Hono<App>();
@@ -72,7 +73,7 @@ function cleanLine(s: unknown, max: number): string {
 
 // Manage links carry a token in the path; keep it out of logs.
 function logPath(url: string): string {
-  return new URL(url).pathname.replace(/^\/manage\/[^/]+/, "/manage/[token]");
+  return new URL(url).pathname.replace(/^\/manage\/[^/]+/, "/manage/[token]").replace(/^\/(r|u)\/[^/]+\/[^/]+/, "/$1/[id]/[sig]");
 }
 
 // PUBLIC_URL wins. Without it, requests fall back to their own origin, and
@@ -354,6 +355,16 @@ admin.get("/", async (c) => {
     getBlockedDays(db),
     db.prepare("SELECT * FROM bookings WHERE status = 'confirmed' AND end_ms > ? ORDER BY start_ms LIMIT 200").bind(Date.now()).all<Booking>(),
   ]);
+  const now = Date.now();
+  const [review, stats, finished] = await Promise.all([
+    getReviewSettings(db),
+    reviewStats(db, now - 30 * DAY),
+    db.prepare("SELECT * FROM bookings WHERE status = 'confirmed' AND end_ms <= ? AND end_ms > ? ORDER BY end_ms DESC LIMIT 50").bind(now, now - 7 * DAY).all<Booking>(),
+  ]);
+  const optedOut = await db
+    .prepare("SELECT email FROM review_optouts WHERE email IN (SELECT lower(guest_email) FROM bookings WHERE status = 'confirmed' AND end_ms <= ? AND end_ms > ?)")
+    .bind(now, now - 7 * DAY)
+    .all<{ email: string }>();
   if (!event) return c.text("No event type", 500);
   const msg = c.req.query("msg");
   const notices: Record<string, { kind: "ok" | "error"; text: string }> = {
@@ -362,10 +373,14 @@ admin.get("/", async (c) => {
     off_added: { kind: "ok", text: "Day off added." },
     off_removed: { kind: "ok", text: "Day off removed." },
     page_saved: { kind: "ok", text: "Booking page saved." },
+    reviews_saved: { kind: "ok", text: "Review requests saved." },
+    no_show: { kind: "ok", text: "Marked as a no-show. No review email goes out." },
+    showed_up: { kind: "ok", text: "No-show undone. The review email goes out as usual." },
     cancelled: { kind: "ok", text: "Call cancelled. The guest got an email." },
     bad_hours: { kind: "error", text: "Each day needs a start before its end, on a 15-minute mark. Nothing was saved." },
     bad_day: { kind: "error", text: "Pick a date first." },
     bad_event: { kind: "error", text: "Check the fields: the title can't be empty, and the meeting link has to start with https://. Nothing was saved." },
+    bad_review: { kind: "error", text: "To turn review emails on, paste a review link that starts with https://. Nothing was saved." },
   };
   return c.html(
     <AdminPage
@@ -377,6 +392,11 @@ admin.get("/", async (c) => {
       who={c.get("admin")}
       notice={msg ? notices[msg] : undefined}
       publicUrl={publicBase(c.env, c.req.url) ?? ""}
+      review={review}
+      reviewStats={stats}
+      finished={finished.results}
+      optedOut={optedOut.results.map((r) => r.email)}
+      reviewsCanSend={!!(c.env.PUBLIC_URL ?? "").trim() && !!c.env.MAIL_FROM}
     />,
   );
 });
@@ -457,6 +477,28 @@ admin.post("/event", async (c) => {
   return c.redirect("/admin?msg=page_saved#page", 303);
 });
 
+admin.post("/reviews", async (c) => {
+  const f = await c.req.parseBody();
+  const enabled = f.enabled === "1";
+  const url = clean(f.review_url, 500);
+  const delay = Number(f.delay_min);
+  const line = cleanLine(f.review_line, 300);
+  if ((enabled && !REVIEW_URL_RE.test(url)) || (url && !REVIEW_URL_RE.test(url)) || !REVIEW_DELAYS_MIN.includes(delay) || !line) {
+    return c.redirect("/admin?msg=bad_review#reviews", 303);
+  }
+  const db = c.env.DB;
+  const set = (k: string, v: string) => db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(k, v);
+  await db.batch([set("review_enabled", enabled ? "1" : "0"), set("review_url", url), set("review_delay_min", String(delay)), set("review_line", line)]);
+  return c.redirect("/admin?msg=reviews_saved#reviews", 303);
+});
+
+// A no-show gets no review email. Only before the email went out.
+admin.post("/bookings/:id/no-show", async (c) => {
+  const noShow = (await c.req.parseBody()).no_show === "1" ? 1 : 0;
+  await c.env.DB.prepare("UPDATE bookings SET no_show = ? WHERE id = ? AND review_sent_ms IS NULL").bind(noShow, c.req.param("id")).run();
+  return c.redirect(`/admin?msg=${noShow ? "no_show" : "showed_up"}#reviews`, 303);
+});
+
 admin.post("/bookings/:id/cancel", async (c) => {
   const db = c.env.DB;
   const booking = await db.prepare("SELECT * FROM bookings WHERE id = ?").bind(c.req.param("id")).first<Booking>();
@@ -467,6 +509,47 @@ admin.post("/bookings/:id/cancel", async (c) => {
 });
 
 app.route("/admin", admin);
+
+// ---------- review links from the after-visit email ----------
+
+// Counts the first click, then sends the guest to the host's review page.
+app.get("/r/:id/:sig", async (c) => {
+  const id = c.req.param("id");
+  if (!(await verifySig(c.env.TOKEN_SECRET, "review", id, c.req.param("sig")))) {
+    return c.html(<MessagePage title="Link not valid" body="This review link doesn't work. It may have been copied incompletely." />, 404);
+  }
+  const review = await getReviewSettings(c.env.DB);
+  await c.env.DB.prepare("UPDATE bookings SET review_clicked_ms = COALESCE(review_clicked_ms, ?) WHERE id = ?").bind(Date.now(), id).run();
+  if (!REVIEW_URL_RE.test(review.url)) {
+    return c.html(<MessagePage title="Thanks" body="The review page isn't set up yet. Thanks for wanting to leave one." />, 200);
+  }
+  c.header("Cache-Control", "no-store");
+  return c.redirect(review.url, 302);
+});
+
+// Opening the stop link only shows a button, so mail scanners that follow
+// links can't opt guests out by themselves.
+app.get("/u/:id/:sig", async (c) => {
+  const id = c.req.param("id");
+  const sig = c.req.param("sig");
+  if (!(await verifySig(c.env.TOKEN_SECRET, "optout", id, sig))) {
+    return c.html(<MessagePage title="Link not valid" body="This link doesn't work. It may have been copied incompletely." />, 404);
+  }
+  const settings = await getSettings(c.env.DB);
+  return c.html(<OptOutPage settings={settings} action={`/u/${id}/${sig}`} />);
+});
+
+app.post("/u/:id/:sig", async (c) => {
+  const id = c.req.param("id");
+  if (!(await verifySig(c.env.TOKEN_SECRET, "optout", id, c.req.param("sig")))) {
+    return c.html(<MessagePage title="Link not valid" body="This link doesn't work. It may have been copied incompletely." />, 404);
+  }
+  const b = await c.env.DB.prepare("SELECT guest_email FROM bookings WHERE id = ?").bind(id).first<{ guest_email: string }>();
+  if (b) {
+    await c.env.DB.prepare("INSERT OR IGNORE INTO review_optouts (email, created_ms) VALUES (?, ?)").bind(b.guest_email.toLowerCase(), Date.now()).run();
+  }
+  return c.html(<MessagePage title="Done" body="You won't get review emails from us again. Booking emails still come as usual." />);
+});
 
 // ---------- the booking page itself (last, so it doesn't shadow other routes) ----------
 
@@ -531,6 +614,12 @@ async function runReminders(env: Env, now: number) {
 export default {
   fetch: app.fetch,
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(runReminders(env, Date.now()));
+    const now = Date.now();
+    ctx.waitUntil(runReminders(env, now));
+    ctx.waitUntil(
+      runReviewRequests(env, now, publicBase(env)).catch((e: unknown) => {
+        console.error(JSON.stringify({ msg: "reviews_failed", error: String(e) }));
+      }),
+    );
   },
 } satisfies ExportedHandler<Env>;
