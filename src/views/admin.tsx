@@ -1,5 +1,7 @@
 import { raw } from "hono/html";
 import type { Booking, EventType, Settings, WeeklyHours } from "../db";
+import type { ReviewSettings, ReviewStats } from "../reviews";
+import { REVIEW_DELAYS_MIN, REVIEW_LOOKBACK_MS } from "../reviews";
 import { localParts, minutesToHHMM } from "../time";
 import { asset, HoldBayMark, Layout } from "./layout";
 
@@ -430,6 +432,11 @@ export function AdminPage(props: {
   who: string;
   notice?: { kind: "ok" | "error"; text: string };
   publicUrl: string;
+  review: ReviewSettings;
+  reviewStats: ReviewStats;
+  finished: Booking[];
+  optedOut: string[];
+  reviewsCanSend: boolean;
 }) {
   const { settings, event, hours, blocked, upcoming } = props;
   const tz = settings.host_tz;
@@ -463,6 +470,7 @@ export function AdminPage(props: {
             <HoursPanel hours={hours} tz={tz} nowMs={now} />
             <DaysOffPanel blocked={blocked} todayKey={todayKey} openDays={hours.map((h) => h.weekday)} />
             <PagePanel settings={settings} event={event} zones={zones} />
+            <ReviewPanel review={props.review} stats={props.reviewStats} finished={props.finished} optedOut={props.optedOut} tz={tz} nowMs={now} canSend={props.reviewsCanSend} />
           </div>
         </div>
 
@@ -477,5 +485,125 @@ export function AdminPage(props: {
         ) : null}
       </main>
     </Layout>
+  );
+}
+
+function delayLabel(m: number): string {
+  return m === 1440 ? "1 day" : `${m / 60} hr`;
+}
+
+function shortWhen(ms: number, tz: string): string {
+  return fmt(tz, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(ms);
+}
+
+type ReviewRowState = "opened" | "sent" | "no_show" | "opted_out" | "too_old" | "waiting" | "off";
+
+function reviewState(b: Booking, review: ReviewSettings, optedOut: Set<string>, nowMs: number): ReviewRowState {
+  if (b.review_clicked_ms) return "opened";
+  if (b.review_sent_ms) return "sent";
+  if (b.no_show) return "no_show";
+  if (optedOut.has(b.guest_email.toLowerCase())) return "opted_out";
+  if (b.end_ms < nowMs - review.delayMin * 60000 - REVIEW_LOOKBACK_MS) return "too_old";
+  return review.enabled ? "waiting" : "off";
+}
+
+const STATE_TEXT: Record<ReviewRowState, string> = {
+  opened: "Sent, link opened",
+  sent: "Sent",
+  no_show: "No-show, not sent",
+  opted_out: "Asked to stop, not sent",
+  too_old: "Too old, not sent",
+  waiting: "Not sent yet",
+  off: "Review emails are off",
+};
+
+// After a call ends, one email: the call summary, then the host's review link.
+function ReviewPanel(props: { review: ReviewSettings; stats: ReviewStats; finished: Booking[]; optedOut: string[]; tz: string; nowMs: number; canSend: boolean }) {
+  const { review, stats, finished, tz } = props;
+  const optedOut = new Set(props.optedOut);
+  return (
+    <section class="panel settings" id="reviews" aria-labelledby="reviews-title">
+      <div class="panel-head">
+        <h2 class="h3" id="reviews-title">
+          Review requests
+        </h2>
+        <span class="count">
+          Last 30 days: {stats.sent} sent, {stats.clicked} opened, {stats.optedOut} stopped
+        </span>
+      </div>
+      <p class="muted review-intro">
+        When a call ends, the guest gets one email with a summary of the call and your review link. Every guest is asked the same way. Google doesn't
+        allow asking only happy customers or offering anything in return.
+      </p>
+      {!props.canSend ? <p class="empty">No emails go out until PUBLIC_URL and MAIL_FROM are set.</p> : null}
+      <form method="post" action="/admin/reviews" class="set-form" data-track>
+        <div class="set-group">
+          <label class="switch span-2">
+            <input type="checkbox" role="switch" name="enabled" value="1" checked={review.enabled} />
+            <span class="switch-track" aria-hidden="true"></span>
+            <span class="week-name">Send review requests</span>
+          </label>
+          <label class="field span-2">
+            <span>
+              Your review link <span class="opt">(from Get more reviews in your Google Business Profile)</span>
+            </span>
+            <input name="review_url" type="url" inputmode="url" value={review.url} maxlength={500} placeholder="https://" />
+          </label>
+          <fieldset class="field span-2 seg-field">
+            <legend>Send after the call ends</legend>
+            <div class="seg">
+              {REVIEW_DELAYS_MIN.map((m) => (
+                <label class="seg-opt">
+                  <input type="radio" name="delay_min" value={String(m)} checked={m === review.delayMin} />
+                  <span>{delayLabel(m)}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <label class="field span-2">
+            <span>Line above the link</span>
+            <textarea name="review_line" rows={2} maxlength={300} required>
+              {review.line}
+            </textarea>
+          </label>
+        </div>
+        <div class="save-row">
+          <span class="dirty" aria-live="polite"></span>
+          <button class="btn btn-brass" type="submit">
+            Save review requests
+          </button>
+        </div>
+      </form>
+      {finished.length === 0 ? null : (
+        <div class="agenda review-list">
+          <h3 class="agenda-date">Calls that ended in the last 7 days</h3>
+          <ul class="agenda-list">
+            {finished.map((b) => {
+              const st = reviewState(b, review, optedOut, props.nowMs);
+              const canMark = st === "waiting" || st === "off" || st === "no_show";
+              return (
+                <li class="agenda-row">
+                  <span class="agenda-time">{shortWhen(b.end_ms, tz)}</span>
+                  <div class="agenda-guest">
+                    <span class="agenda-name">{b.guest_name}</span>
+                    <span class="agenda-note">{STATE_TEXT[st]}</span>
+                  </div>
+                  {canMark ? (
+                    <form method="post" action={`/admin/bookings/${b.id}/no-show`}>
+                      <input type="hidden" name="no_show" value={b.no_show ? "0" : "1"} />
+                      <button class="btn btn-line btn-sm" type="submit" aria-label={`${b.no_show ? "Undo no-show for" : "Mark no-show for"} ${b.guest_name}`}>
+                        {b.no_show ? "They came" : "No-show"}
+                      </button>
+                    </form>
+                  ) : (
+                    <span></span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </section>
   );
 }

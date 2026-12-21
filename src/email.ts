@@ -4,7 +4,7 @@ import { formatWhen, isoDay, localParts } from "./time";
 
 export type MailKind = "booked" | "rescheduled" | "cancelled" | "reminder_24h" | "reminder_1h";
 
-function esc(s: string): string {
+export function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
@@ -13,7 +13,7 @@ function locationLine(ev: EventType): string {
   return ev.location_text || "Video call. The host will send the link.";
 }
 
-interface Ctx {
+export interface Ctx {
   env: Env;
   settings: Settings;
   event: EventType;
@@ -45,7 +45,7 @@ function guestCopy(kind: MailKind, c: Ctx) {
   return { subject, lead, when, title };
 }
 
-function html(lead: string, rows: [string, string][], footer: string): string {
+export function html(lead: string, rows: [string, string][], footer: string): string {
   const r = rows
     .map(([k, v]) => `<tr><td style="padding:6px 16px 6px 0;color:#4D565C;vertical-align:top">${esc(k)}</td><td style="padding:6px 0;font-weight:600">${v}</td></tr>`)
     .join("");
@@ -60,7 +60,7 @@ function html(lead: string, rows: [string, string][], footer: string): string {
 </div></body></html>`;
 }
 
-function from(env: Env) {
+export function from(env: Env) {
   return { email: env.MAIL_FROM, name: env.MAIL_FROM_NAME };
 }
 
@@ -90,7 +90,7 @@ export function isTestAddress(email: string): boolean {
 }
 
 // No sender configured means no email at all: bookings still work.
-function skipped(kind: string, to: "guest" | "host", c: Ctx): boolean {
+export function skipped(kind: string, to: "guest" | "host", c: Ctx): boolean {
   const reason = !c.env.MAIL_FROM ? "no_sender" : isTestAddress(c.booking.guest_email) ? "test_address" : "";
   if (!reason) return false;
   console.log(JSON.stringify({ msg: "email_skipped", kind, to, reason }));

@@ -110,3 +110,29 @@ export function CancelConfirmPage(props: { settings: Settings; event: EventType;
     </Layout>
   );
 }
+
+export function OptOutPage(props: { settings: Settings; action: string }) {
+  return (
+    <Layout title="Stop review emails?">
+      <main class="page">
+        <div class="wrap narrow">
+          <div class="card card-col">
+          <BrandBand name={props.settings.host_name} />
+          <div class="panel">
+            <h1 class="h2">Stop review emails?</h1>
+            <p class="muted">You won't get review requests from {props.settings.host_name} again. Booking confirmations and reminders still come.</p>
+            <div class="actions">
+              <form method="post" action={props.action}>
+                <button class="btn btn-brass" type="submit">
+                  Stop review emails
+                </button>
+              </form>
+            </div>
+          </div>
+          </div>
+          <p class="foot">Booking by HoldBay</p>
+        </div>
+      </main>
+    </Layout>
+  );
+}

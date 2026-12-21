@@ -14,6 +14,7 @@ Built for the HoldBay video "We Let an AI Agent Rebuild Calendly." Shared as-is.
 - Confirmation, reschedule and cancel emails with an `.ics` file, plus reminders 24 hours and 1 hour before.
 - Signed reschedule and cancel links, no guest accounts.
 - `/admin` behind Cloudflare Access.
+- Optional review requests: after a call ends, the guest gets one email with a summary of the call and a link to your Google review page. Off until you paste your review link in `/admin` and turn it on.
 
 No Google Calendar sync. Bookings don't check your calendar for conflicts, so block your busy days in `/admin`.
 
@@ -105,6 +106,7 @@ Guest addresses ending in `.invalid` are never emailed, which makes them handy f
 - The reschedule and cancel token is part of the URL, so it shows up in your Worker's request logs. Only people with access to your Cloudflare account can see those.
 - No bot check on the booking form beyond the rate limit (10 bookings a minute per IP) and a cap of 3 upcoming bookings per email address.
 - One host, one calendar, no payments.
+- Review requests go by email only, no SMS. Every guest is asked the same way, once, with a stop link; there's no second reminder. The app counts clicks on the review link, not reviews actually posted. Some mail scanners open links, so the click count can run high.
 
 ## License
 
